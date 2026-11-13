@@ -182,7 +182,7 @@ a short dense push is tolerated.
 **Reading the result:**
 
 ```bash
-journalctl -u dune-watch.service --since "today 08:40" --until "today 09:20" --no-pager
+TZ=America/Los_Angeles journalctl -u dune-watch.service --since "today 08:40" --until "today 09:20" --no-pager
 ```
 
 Eleven `Starting` lines with `ok` status means it held. Any `blocked` status, or
@@ -197,12 +197,10 @@ buys back roughly 7x the headroom at the same frequency.
 sudo systemctl disable --now dune-watch-burst.timer
 ```
 
-**⚠️ DST deadline: 2026-11-01.** The VM clock is `Etc/UTC`, so the unit's
-`OnCalendar` lines are written in UTC (PDT+7). After DST ends they would
-silently slide an hour early. Either re-point them to 16:45 and 17:00, or set
-the box to `America/Los_Angeles` and rewrite them in local time. The latter is
-safe: `venue_today()` in `scripts/normalize.py` pins the venue timezone
-explicitly, so no date logic reads the host clock.
+**DST:** the VM clock is `Etc/UTC`, but the unit's `OnCalendar` lines end in
+`America/Los_Angeles`, so systemd fires them at 08:45-09:15 Pacific all year
+with no edits at DST changes. (Until 2026-11-13 they were bare UTC times
+written for PDT, which slid an hour early when DST ended on 2026-11-01.)
 
 ---
 
