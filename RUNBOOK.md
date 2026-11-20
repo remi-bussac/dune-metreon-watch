@@ -9,7 +9,7 @@ Every cron tick, `.github/workflows/monitor.yml` runs `scripts/monitor.py`, whic
 | Source | Status observed live | What it means |
 |---|---|---|
 | `fandango` | **Reliable and validated** — the primary source | Reads Fandango's film-specific *"IMAX 70MM Experience"* page, geo-set to San Francisco, and extracts AMC Metreon 16's showtimes for every date the film offers in 70mm. Currently returns exactly the 8 known Dune showtimes (Dec 17–20 × 7:00p and 11:00p). Because the page is inherently 70mm-only, there is no regular-programming noise, and it detects both a **new date** and a **new showtime on an existing date**. |
-| `reddit_rss` | **Works, rate-limit sensitive** — 1 of 2 feeds usually 403s | Each feed is fetched once per run and cached across targets. Partial coverage is reported in `last_error` rather than hidden. Leading indicator only, never a ticket alert. |
+| `reddit_rss` | **Disabled (2026-11-19)**: it was blocked for 156 consecutive runs, and Reddit refuses unauthenticated scripted requests even on the first try | In `DISABLED_SOURCES`, not polled. Its alerts were muted, so nothing depended on it. Re-enabling needs Reddit API credentials wired into `reddit_rss.py`, then moving it back into `SOURCE_MODULES`. |
 | `amc_showtimes` / `amc_film_page` | **Unreliable and unvalidated** — 403 / Queue-it waiting room from GitHub's datacenter IPs; intermittently loads from a home IP | Treat AMC output as *redundancy only, never as evidence of absence*. Its extraction path has never once successfully parsed a real showtime (AMC has been blocked every time it mattered), so an `ok (0 showtimes)` from AMC means "nothing found by unvalidated code," not "nothing on sale." Fandango is the source of truth. |
 | `imax_page` | **Persistently broken** — page loads but stalls behind a cookie-consent modal it won't dismiss, rendering ~300 chars ending in a bare client-side error | Reports `parse_error`, and has already tripped the 3-strike dead-man's switch, so **expect one "⚠️ MONITOR BROKEN: imax_page" email** — that alert is correct, not a false alarm. It then goes quiet unless IMAX starts working again. |
 
@@ -73,7 +73,7 @@ GitHub → your repo → Actions → "Dune Metreon 70mm monitor" → Run workflo
 - **`fandango: ok (8 showtimes)` for Dune is the health check.** That's Dec 17–20 × 7:00p and 11:00p — the existing April wave. If that number changes, something real happened. If it ever reads `parse_error`, the location cookies or page structure broke (see below) — it does *not* mean tickets vanished.
 - `blocked` on the AMC and IMAX sources is expected and permanent-ish, not a failure.
 - You'll get one blocked/broken email per affected source the first time each enters that state, then silence until it changes.
-- `reddit_rss`: `ok` or `blocked` depending on current Reddit rate limits.
+- `reddit_rss`: no longer appears in a run. It was disabled on 2026-11-19 (see the source table above).
 - A state commit (`Update monitor state [skip ci]`) should land in the repo after the run.
 
 If the workflow fails outright (not "sources report blocked," but the *job* fails), check the Actions log — most likely cause is a missing/misnamed secret.
@@ -334,6 +334,8 @@ after which the per-run scan goes from 7 dates to 27, and every unreleased date
 is back under watch.
 
 ### What the Reddit source can and cannot see
+
+**Status: disabled since 2026-11-19.** It was blocked for 156 consecutive runs on the VM. Probing the feeds showed Reddit answering unauthenticated scripted requests with a 429 (rate-limit budget already at zero) or a fake "Not Found" feed on the very first request, so rotation and pauses between feeds no longer help. What follows describes the source as it behaved while it worked, and is kept for if it is ever re-enabled.
 
 Worth being blunt, because it is easy to over-trust:
 

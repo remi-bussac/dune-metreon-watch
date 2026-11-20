@@ -45,9 +45,10 @@ BLOCKED_ALERT_COOLDOWN = timedelta(hours=6)
 # Reddit "leading indicator" emails stay OFF. Owner's decision, deliberately
 # held after reviewing the evidence both ways.
 #
-# The source still runs on every pass and everything it matches is still
-# recorded in state.json -- this is a mute, not a removal, and the log keeps
-# accumulating for a future call.
+# While the source was polled, everything it matched was recorded in
+# state.json -- this is a mute, not a removal. Polling itself has since been
+# stopped (see DISABLED_SOURCES below), because Reddit stopped answering; if
+# the source is ever re-enabled, the mute still applies and the log resumes.
 #
 # For the record, because it argues the other way: on 2026-08-11 this source
 # caught both announcements of the Aug 18 on-sale (r/dune 16:15 PT, r/imax
@@ -105,7 +106,7 @@ FRESH_WITHIN = timedelta(hours=24)
 # holding by luck with nothing asserting it. This one is asserted.
 BASELINE_CADENCE = timedelta(minutes=15)
 
-SOURCE_MODULES = [fandango, reddit_rss]
+SOURCE_MODULES = [fandango]
 
 # Retained in the tree but NOT polled. amc_showtimes, amc_film_page and
 # imax_page have never once succeeded from a GitHub runner -- every single
@@ -115,9 +116,21 @@ SOURCE_MODULES = [fandango, reddit_rss]
 # against sites that had already said no. Continuing to knock is both rude
 # and, from the outside, indistinguishable from abusive scraping.
 #
-# To re-enable one (e.g. if AMC ever stops blocking datacenter IPs), move it
-# back into SOURCE_MODULES above. Nothing else needs to change.
-DISABLED_SOURCES = [amc_showtimes, amc_film_page, imax_page]
+# reddit_rss joined them on 2026-11-19, by the owner's call. By then it had
+# been blocked for 156 consecutive runs on the VM, and probing the feeds
+# showed Reddit refusing unauthenticated scripted requests even on the very
+# first one (429 with the rate-limit budget already at zero, or a fake
+# "Not Found" feed with a 404). No change to this code can fix that: it
+# needs Reddit API credentials, which is the owner's to obtain. Its output
+# was already muted (MENTION_ALERTS_ENABLED below), so nothing anyone saw
+# depended on it, and what remained was a refused request every pass plus a
+# recurring BLOCKED email.
+#
+# To re-enable one (e.g. if AMC ever stops blocking datacenter IPs, or Reddit
+# credentials get wired into reddit_rss.py), move it back into SOURCE_MODULES
+# above. Nothing else needs to change. Existing state entries for a disabled
+# source are kept as they are, and the heartbeat labels them as disabled.
+DISABLED_SOURCES = [amc_showtimes, amc_film_page, imax_page, reddit_rss]
 
 
 def load_targets() -> list[dict]:
@@ -518,9 +531,15 @@ def process_result(target: dict, result: SourceResult, state: dict) -> bool:
 
 
 def build_heartbeat_summary(state: dict) -> str:
+    disabled = {m.SOURCE_NAME for m in DISABLED_SOURCES}
     lines = []
     for key in sorted(state["sources"]):
         entry = state["sources"][key]
+        if key.rpartition("::")[2] in disabled:
+            # The entry is a leftover from when the source was polled. Its
+            # last_status (often "blocked") is history, not a current fault.
+            lines.append(f"  {key}: disabled, not polled (last status {entry['last_status']})")
+            continue
         lines.append(f"  {key}: {entry['last_status']} (last checked {entry['last_checked_at']})")
     return "\n".join(lines) if lines else "  (no sources checked yet)"
 

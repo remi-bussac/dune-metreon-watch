@@ -10,13 +10,16 @@ for a short list of IMAX 70mm releases at a couple of nearby cinemas.
 
 ## What it does
 
-Every scheduled run it reads two public pages, compares them to what it saw
-last time, and emails me only if something changed:
+Every scheduled run it reads one public page per film, compares it to what it
+saw last time, and emails me only if something changed:
 
 | Source | What it reads |
 |---|---|
 | Fandango | The film's public *"IMAX 70MM Experience"* showtimes page |
-| Reddit | `r/imax` and `r/dune` public `new.rss` feeds |
+
+A Reddit source (`r/imax` and `r/dune` public `new.rss` feeds) exists in the
+tree but is switched off: Reddit now refuses unauthenticated scripted requests,
+and its alerts were muted anyway. It is listed in `DISABLED_SOURCES`.
 
 If a new showtime appears, I get an email with a link and I go buy a ticket
 myself, in a normal browser, like anyone else.

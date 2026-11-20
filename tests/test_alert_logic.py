@@ -225,9 +225,27 @@ def test_reddit_mentions_are_muted_but_still_recorded():
     assert monitor.MENTION_ALERTS_ENABLED is False, (
         "leading-indicator emails must stay muted; the source still records to state"
     )
-    assert monitor.reddit_rss in monitor.SOURCE_MODULES, (
-        "muted means silent, not removed -- the log must keep accumulating"
+    # Polling was switched off on 2026-11-19 (owner's call): Reddit refuses
+    # unauthenticated scripted requests, the source had been blocked for 156
+    # runs, and its output was muted anyway. The module stays in the tree.
+    assert monitor.reddit_rss in monitor.DISABLED_SOURCES
+    assert monitor.reddit_rss not in monitor.SOURCE_MODULES, (
+        "a disabled source must not be polled, or the BLOCKED emails return"
     )
+
+
+def test_heartbeat_labels_a_disabled_source_instead_of_calling_it_blocked():
+    """The VM's state still holds reddit_rss entries whose last status is
+    'blocked'. Reporting that every week as if it were current would recreate
+    the confusion this change removed."""
+    import monitor
+    state = {"sources": {
+        "dune-part-three::fandango": {"last_status": "ok", "last_checked_at": "T1"},
+        "dune-part-three::reddit_rss": {"last_status": "blocked", "last_checked_at": "T0"},
+    }}
+    summary = monitor.build_heartbeat_summary(state)
+    assert "dune-part-three::fandango: ok (last checked T1)" in summary
+    assert "dune-part-three::reddit_rss: disabled, not polled (last status blocked)" in summary
 
 
 # --------------------------------------------------------------------------

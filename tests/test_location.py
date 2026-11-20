@@ -207,7 +207,7 @@ def test_dublin_does_not_duplicate_the_reddit_feed():
 
     sf = [m.SOURCE_NAME for m in modules_for(targets["dune-part-three"])]
     dublin = [m.SOURCE_NAME for m in modules_for(targets["dune-part-three-dublin"])]
-    assert "fandango" in sf and "reddit_rss" in sf, "the primary target keeps everything"
+    assert sf == ["fandango"], "the primary target keeps every polled source (Reddit is disabled)"
     assert dublin == ["fandango"], "the second venue only needs showtimes"
 
 
