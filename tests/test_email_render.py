@@ -56,7 +56,44 @@ def test_ticket_links_every_showtime_and_keeps_the_text_part():
     assert shows[0].booking_url in email.text.splitlines()[3]
     # Dates are grouped in calendar order, times in order within a date.
     assert email.html.index("Fri, Jan 15") < email.html.index("Sat, Jan 16")
-    assert email.html.index(">11:00<") < email.html.index(">19:00<")
+    assert email.html.index(">11:00am<") < email.html.index(">7:00pm<")
+    # Not an AMC target in config terms (no amc_film_url): no AMC links at all.
+    assert "amctheatres.com" not in email.html
+
+
+AMC_TARGET = dict(
+    TARGET,
+    amc_film_url="https://www.amctheatres.com/movies/dune-part-three-77032",
+    amc_theatre_url="https://www.amctheatres.com/movie-theatres/san-francisco/amc-metreon-16",
+)
+
+
+def test_amc_venue_books_on_amc_by_day_and_keeps_fandango_per_time():
+    """The owner books on AMC. Its per-showtime seat page needs an id only AMC
+    knows (and AMC blocks the VM), so AMC gets the day, Fandango the time."""
+    shows = [show("2027-01-03", "09:00"), show("2027-01-02", "07:30"), show("2027-01-02", "01:00")]
+    email = alert.render_ticket_alert(AMC_TARGET, ticket(shows))
+    day = "https://www.amctheatres.com/movies/dune-part-three-77032/showtimes?date="
+    # The main button opens the FIRST date on AMC, whatever order the source used.
+    above_the_list = email.html.split("Showtimes found")[0]
+    assert f'href="{day}2027-01-02"' in above_the_list
+    assert f'href="{day}2027-01-03"' not in above_the_list
+    assert "Book on AMC" in email.html
+    for d in ("2027-01-02", "2027-01-03"):
+        assert f'href="{day}{d}"' in email.html
+        assert f"  {d}: {day}{d}" in email.text
+    for s in shows:
+        assert f'href="{escape(s.booking_url, quote=True)}"' in email.html
+    # Fallback for a browser with no AMC theatre selected.
+    assert "amc-metreon-16/showtimes?date=2027-01-02" in email.html
+
+
+def test_a_show_after_midnight_closes_its_day():
+    """Fandango and AMC list a 1:00am show under the date it follows. Sorting
+    by clock time put it first, above the 7:30am show of the same day."""
+    shows = [show("2027-01-02", "01:00"), show("2027-01-02", "23:00"), show("2027-01-02", "07:30")]
+    html = alert.render_ticket_alert(AMC_TARGET, ticket(shows)).html
+    assert html.index(">7:30am<") < html.index(">11:00pm<") < html.index(">1:00am<")
 
 
 def test_ticket_with_a_huge_wave_stays_under_gmail_clipping():
@@ -65,7 +102,7 @@ def test_ticket_with_a_huge_wave_stays_under_gmail_clipping():
     long_url = "https://tickets.fandango.com/transaction/ticketing/mobile/jump.aspx?" + "x" * 230
     shows = [show(f"2027-01-{d:02d}", f"{h:02d}:00", long_url)
              for d in range(1, 29) for h in (10, 13, 16, 19, 22)]
-    email = alert.render_ticket_alert(TARGET, ticket(shows))
+    email = alert.render_ticket_alert(AMC_TARGET, ticket(shows))
     assert len(shows) == 140
     assert len(email.html.encode()) < 90_000
 
@@ -143,6 +180,9 @@ def test_moments_are_shown_in_cinema_time():
     assert alert.fmt_moment("2026-08-11T20:10:00+00:00") == "Tue, Aug 11, 1:10 PM PDT"
     assert alert.fmt_moment(None) == "never"
     assert alert.fmt_date("2027-01-14") == "Thu, Jan 14"
+    assert alert.fmt_time("14:30") == "2:30pm"
+    assert alert.fmt_time("00:15") == "12:15am"
+    assert alert.fmt_time("12:00") == "12:00pm"
 
 
 def test_no_em_dash_in_any_email():

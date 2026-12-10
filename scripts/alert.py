@@ -256,28 +256,54 @@ def _pill(text: str, fill: str, color: str) -> str:
 # Ticket alert: act now
 # --------------------------------------------------------------------------
 
+def amc_day_url(target: dict, iso_date: str) -> str | None:
+    """AMC's page for this film on one day, or None for a non-AMC venue.
+
+    Built from the config, never fetched: AMC's Cloudflare refuses the VM
+    (403 "you have been blocked", checked 2026-12-10), so the per-showtime
+    seat page (/showtimes/<id>/seats) is out of reach, its id exists only on
+    AMC. This page lists the film at the theatre selected in the visitor's
+    AMC account or browser."""
+    base = target.get("amc_film_url")
+    return f"{base.rstrip('/')}/showtimes?date={iso_date}" if base else None
+
+
+def amc_theatre_day_url(target: dict, iso_date: str) -> str | None:
+    """The theatre's own page for one day: always the right theatre, but every
+    film. The fallback for a browser with no AMC theatre selected, where the
+    film page asks to pick one instead of listing showtimes."""
+    base = target.get("amc_theatre_url")
+    return f"{base.rstrip('/')}/showtimes?date={iso_date}" if base else None
+
+
 def render_ticket_alert(target: dict, result: SourceResult) -> Email:
+    """At an AMC venue: the main button and one button per day open that day
+    on AMC (where the owner books), and each time opens that exact showtime on
+    Fandango, one click from the seat map. Elsewhere everything is Fandango."""
     film, venue, fmt = target["film_name"], target["venue"], target["format"]
     subject = f"🎟️ TICKETS: {film} 70mm at {venue} · {result.source}"
-    shows = result.showtimes
-    first_url = shows[0].booking_url if shows else None
+    shows = sorted(result.showtimes, key=_show_order)
+    first_url = result.showtimes[0].booking_url if result.showtimes else None
+
+    by_date: dict[str, list] = {}
+    for st in shows:
+        by_date.setdefault(st.date, []).append(st)
+    dates = list(by_date)
+    amc_first = amc_day_url(target, dates[0]) if dates else None
 
     lines = [
         f"New {fmt} showtime(s) detected for {film} at {venue}, via {result.source}.",
         "",
         "GO NOW, this can sell out in minutes:",
         first_url or "(no URL captured)",
-        "",
-        "Showtimes found:",
     ]
-    for st in shows:
+    if amc_first:
+        lines += ["", "On AMC, day by day:"]
+        lines += [f"  {d}: {amc_day_url(target, d)}" for d in dates]
+    lines += ["", "Showtimes found:"]
+    for st in result.showtimes:
         lines.append(f"  - {st.date} {st.time} · {st.format} · {st.venue}")
     lines += ["", f"Detected at {result.checked_at}."]
-
-    by_date: dict[str, list] = {}
-    for st in sorted(shows, key=lambda s: (s.date, s.time)):
-        by_date.setdefault(st.date, []).append(st)
-    dates = list(by_date)
 
     _, _, accent, soft = THEMES["ticket"]
     tiles = [(str(len(shows)), "new showtimes" if len(shows) != 1 else "new showtime", soft, accent)]
@@ -295,12 +321,27 @@ def render_ticket_alert(target: dict, result: SourceResult) -> Email:
     preheader = f"{_plural(len(shows), 'new showtime')} at {venue}, {when}. Book before it sells out."
 
     rows = [_tiles(tiles)]
-    if first_url:
-        rows.append(_button(first_url, f"Book on {_source_label(result.source)} →", accent))
-    rows.append(_paragraph(
-        "This can sell out in minutes. Every time below opens its own booking page.",
-        size=13, color=MUTED,
-    ))
+    if amc_first:
+        rows.append(_button(amc_first, "Book on AMC →", accent))
+        rows.append(_paragraph(
+            "This can sell out in minutes. AMC opens the day. A time opens that exact "
+            "showtime on Fandango.", size=13, color=MUTED,
+        ))
+        fallback = amc_theatre_day_url(target, dates[0])
+        if fallback:
+            rows.append(_paragraph(
+                f'If AMC asks you to pick a theatre: <a href="{_e(fallback)}" style="color:{accent};'
+                f'text-decoration:underline">{_e(venue)} page for that day</a> '
+                f"(lists every film, {_e(film)} included).",
+                size=12, color=MUTED, top=8,
+            ))
+    else:
+        if first_url:
+            rows.append(_button(first_url, f"Book on {_source_label(result.source)} →", accent))
+        rows.append(_paragraph(
+            "This can sell out in minutes. Every time below opens its own booking page.",
+            size=13, color=MUTED,
+        ))
 
     if shows:
         rows.append(_label("Showtimes found"))
@@ -312,16 +353,24 @@ def render_ticket_alert(target: dict, result: SourceResult) -> Email:
                 {s.venue for s in day_shows} - {venue}
             )
             extra = (
-                f'<div style="font-size:12px;color:{MUTED};margin-top:2px">{_e(" · ".join(extras))}</div>'
-                if extras else ""
+                f'<div style="font-size:12px;font-weight:400;color:{MUTED};margin-top:2px">'
+                f'{_e(" · ".join(extras))}</div>' if extras else ""
             )
-            day_label = (
-                f'<a href="{_e(day_shows[0].booking_url)}" style="color:{INK};text-decoration:none">'
-                f"{_e(fmt_date(d))}</a>"
-            )
+            amc = amc_day_url(target, d)
+            if amc:
+                day_cell = f'{_e(fmt_date(d))}{extra}<div style="margin-top:4px">{_amc_chip(amc, accent)}</div>'
+                chips = (
+                    f'<div style="font-size:11px;color:{MUTED};padding-top:4px">Fandango, exact showtime</div>'
+                    + chips
+                )
+            else:
+                day_cell = (
+                    f'<a href="{_e(day_shows[0].booking_url)}" style="color:{INK};text-decoration:none">'
+                    f"{_e(fmt_date(d))}</a>{extra}"
+                )
             day_rows.append(
                 f'<tr><td width="112" valign="top" style="padding:12px 0 6px;font-size:14px;'
-                f'font-weight:700;border-top:1px solid #E5E7EB">{day_label}{extra}</td>'
+                f'font-weight:700;border-top:1px solid #E5E7EB">{day_cell}</td>'
                 f'<td valign="top" style="padding:8px 0 0;border-top:1px solid #E5E7EB">{chips}</td></tr>'
             )
         rows.append(f'<tr><td style="padding:8px 22px 0"><table {TABLE}>{"".join(day_rows)}</table></td></tr>')
@@ -336,14 +385,42 @@ def render_ticket_alert(target: dict, result: SourceResult) -> Email:
     return Email(subject, "\n".join(lines), html)
 
 
+def fmt_time(hhmm: str) -> str:
+    """'14:30' -> '2:30pm', the way AMC and Fandango print it."""
+    try:
+        h, m = (int(x) for x in hhmm.split(":"))
+    except (AttributeError, ValueError):
+        return str(hhmm)
+    return f"{h % 12 or 12}:{m:02d}{'am' if h < 12 else 'pm'}"
+
+
+def _show_order(st) -> tuple:
+    """Date, then time in cinema order: a show at 1:00am belongs to the END of
+    the date it is listed under (it runs after midnight), which is where AMC
+    puts it too."""
+    try:
+        hour = int(st.time.split(":")[0])
+    except (AttributeError, ValueError):
+        return (st.date, 99, st.time)
+    return (st.date, hour + 24 if hour < 5 else hour, st.time)
+
+
 def _time_chip(st, accent: str, link: bool) -> str:
     style = (
         f"display:inline-block;margin:4px 6px 4px 0;padding:6px 11px;border:1px solid {accent};"
         f"border-radius:8px;color:{accent};font-size:14px;font-weight:700;text-decoration:none"
     )
     if link:
-        return f'<a href="{_e(st.booking_url)}" style="{style}">{_e(st.time)}</a>'
-    return f'<span style="{style}">{_e(st.time)}</span>'
+        return f'<a href="{_e(st.booking_url)}" style="{style}">{_e(fmt_time(st.time))}</a>'
+    return f'<span style="{style}">{_e(fmt_time(st.time))}</span>'
+
+
+def _amc_chip(url: str, accent: str) -> str:
+    return (
+        f'<a href="{_e(url)}" style="display:inline-block;padding:6px 11px;border:1px solid {accent};'
+        f'border-radius:8px;background:{accent};color:#ffffff;font-size:14px;font-weight:700;'
+        f'text-decoration:none">AMC →</a>'
+    )
 
 
 def _is_iso(value: str) -> bool:
