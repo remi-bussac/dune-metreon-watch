@@ -100,6 +100,20 @@ git commit -m "Remove Odyssey live-test target after validating the pipeline"
 git push
 ```
 
+### Looking at the emails without waiting for one
+
+Every email is HTML with the plain text as a fallback part. To see all five
+shapes (ticket, mention, broken, blocked, heartbeat) without sending anything:
+
+```bash
+.venv/bin/python scripts/preview_emails.py /tmp/emails
+```
+
+It writes one `.html` per shape. The heartbeat uses the real `state/state.json`,
+so run it on the VM to see live data. Add `--send ticket,heartbeat` (any of the
+five names) to email those for real; their subjects start with `[TEST]` and
+state is not touched.
+
 ### Synthetic forced-alert test (deterministic backstop, doesn't depend on Odyssey timing)
 
 Run locally (not in CI) to prove the *email-sending* path works independent of any live site:

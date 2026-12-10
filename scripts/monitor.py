@@ -530,18 +530,48 @@ def process_result(target: dict, result: SourceResult, state: dict) -> bool:
     return delivered
 
 
-def build_heartbeat_summary(state: dict) -> str:
+def build_heartbeat_rows(state: dict) -> list[dict]:
+    """One row per target::source in state, with what the heartbeat shows:
+    status, when it was last read, and how far the bookable calendar is known
+    to reach. A disabled source is flagged so its stale last_status is shown
+    as history rather than as a current fault."""
     disabled = {m.SOURCE_NAME for m in DISABLED_SOURCES}
-    lines = []
+    try:
+        # Every target, active or not: state can outlive a target's active flag.
+        targets = {t["id"]: t for t in json.loads(TARGETS_PATH.read_text())}
+    except (OSError, ValueError, KeyError):
+        targets = {}
+    rows = []
     for key in sorted(state["sources"]):
         entry = state["sources"][key]
-        if key.rpartition("::")[2] in disabled:
-            # The entry is a leftover from when the source was polled. Its
-            # last_status (often "blocked") is history, not a current fault.
-            lines.append(f"  {key}: disabled, not polled (last status {entry['last_status']})")
-            continue
-        lines.append(f"  {key}: {entry['last_status']} (last checked {entry['last_checked_at']})")
-    return "\n".join(lines) if lines else "  (no sources checked yet)"
+        target_id, _, source = key.rpartition("::")
+        target = targets.get(target_id, {})
+        # Reddit mentions live in known_showtimes too; they are not seats.
+        seats = [
+            s for s in entry.get("known_showtimes", [])
+            if not str(s.get("format", "")).startswith("reddit-mention:")
+        ]
+        dates = sorted({s["date"] for s in seats if s.get("date")})
+        rows.append({
+            "key": key,
+            "target_id": target_id,
+            "source": source,
+            "film": target.get("film_name", target_id),
+            "venue": target.get("venue", ""),
+            "status": entry.get("last_status"),
+            "last_checked": entry.get("last_checked_at"),
+            "error": entry.get("last_error"),
+            "disabled": source in disabled,
+            "showtimes": len(seats),
+            "first_date": dates[0] if dates else None,
+            "last_date": dates[-1] if dates else None,
+        })
+    return rows
+
+
+def build_heartbeat_summary(state: dict) -> str:
+    """The heartbeat's plain-text status lines."""
+    return alert.heartbeat_text(build_heartbeat_rows(state))
 
 
 def maybe_send_heartbeat(state: dict) -> bool:
@@ -554,7 +584,7 @@ def maybe_send_heartbeat(state: dict) -> bool:
         if now - last_dt < HEARTBEAT_INTERVAL:
             return True
     try:
-        alert.send_heartbeat(build_heartbeat_summary(state))
+        alert.send_heartbeat(build_heartbeat_rows(state))
     except Exception as e:
         print(f"  !! heartbeat delivery FAILED: {e}")
         return False
@@ -615,7 +645,7 @@ def enable_dry_run() -> None:
     alert.send_mention_alert = show("mention")
     alert.send_blocked_alert = show("BLOCKED")
     alert.send_broken_alert = show("BROKEN")
-    alert.send_heartbeat = lambda summary: print("  [DRY-RUN] would send heartbeat")
+    alert.send_heartbeat = lambda rows: print("  [DRY-RUN] would send heartbeat")
 
 
 def main() -> None:
