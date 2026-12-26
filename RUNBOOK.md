@@ -2,7 +2,7 @@
 
 ## What this actually does
 
-Every cron tick, `.github/workflows/monitor.yml` runs `scripts/monitor.py`, which checks 5 independent sources for each active target in `config/targets.json` (currently: Dune: Part Three, and The Odyssey as a temporary live test — see below), diffs results against `state/state.json`, emails you on anything new or broken, and commits the updated state back to the repo.
+Every cron tick, `.github/workflows/monitor.yml` runs `scripts/monitor.py`, which checks 5 independent sources for each active target in `config/targets.json` (since 2026-12-25: only Dune: Part Three at AMC Metreon 16), diffs results against `state/state.json`, emails you on anything new or broken, and commits the updated state back to the repo.
 
 **Source reliability, confirmed by live testing (last verified 2026-07-31, after reviewing the first production runs):**
 
@@ -80,7 +80,12 @@ If the workflow fails outright (not "sources report blocked," but the *job* fail
 
 ---
 
-## Live test: The Odyssey (do this before trusting the pipeline for Dune)
+## Live test: The Odyssey (finished, kept as history)
+
+> **Retired 2026-12-25.** The Odyssey and Dune at Regal Hacienda Crossings are
+> both `"active": false`: not polled, never emailed about, and left out of the
+> weekly heartbeat. Set `active` back to `true` and deploy to resume either one.
+> Everything below describes the summer 2026 live test.
 
 `config/targets.json` includes The Odyssey (Metreon, IMAX 70mm) specifically as a live test target, per your request. Its IMAX 70mm run was extended through Sept 16, 2026 due to demand, so Metreon is actively adding showtimes — you should get real alerts within days.
 

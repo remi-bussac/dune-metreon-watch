@@ -534,7 +534,9 @@ def build_heartbeat_rows(state: dict) -> list[dict]:
     """One row per target::source in state, with what the heartbeat shows:
     status, when it was last read, and how far the bookable calendar is known
     to reach. A disabled source is flagged so its stale last_status is shown
-    as history rather than as a current fault."""
+    as history rather than as a current fault. A target switched off in the
+    config is left out: its state is frozen at the last pass that read it, so
+    a row here would keep saying "ok" about something nobody checks."""
     disabled = {m.SOURCE_NAME for m in DISABLED_SOURCES}
     try:
         # Every target, active or not: state can outlive a target's active flag.
@@ -546,6 +548,8 @@ def build_heartbeat_rows(state: dict) -> list[dict]:
         entry = state["sources"][key]
         target_id, _, source = key.rpartition("::")
         target = targets.get(target_id, {})
+        if not target.get("active", True):
+            continue
         # Reddit mentions live in known_showtimes too; they are not seats.
         seats = [
             s for s in entry.get("known_showtimes", [])

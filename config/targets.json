@@ -24,9 +24,9 @@
     "release_date": "2026-12-18",
     "imax_url": "https://www.imax.com/movie/dune-part-three",
     "fandango_film_url": "https://www.fandango.com/dune-part-three-the-imax-70mm-experience-2026-245188/movie-overview",
-    "active": true,
+    "active": false,
     "sources": ["fandango"],
-    "note": "Second IMAX 70mm house within driving distance, and a second read on what the chains are doing. NOT an AMC: Dublin's 70mm screen is Regal's. Watched from 94568 rather than San Francisco because Fandango caps its theater list at roughly ten cinemas by distance, so from 94102 this venue drops off the page on busy dates (it is 29.55 mi out). As of 2026-08-21 its 70mm run is Dec 17-24 only, with no January dates listed at all, so it is not a January fallback: if January appears here it will be a brand new calendar date and alert on its own."
+    "note": "Parked 2026-12-25, owner's call: only Metreon matters now. Set active to true to bring it back. NOT an AMC: Dublin's 70mm screen is Regal's. Keep zip 94568 if it returns: Fandango caps its theater list at roughly ten cinemas by distance, so from 94102 this venue drops off the page on busy dates (it is 29.55 mi out)."
   },
   {
     "id": "the-odyssey",
@@ -40,7 +40,7 @@
     "amc_film_url": "https://www.amctheatres.com/movies/the-odyssey-80679",
     "imax_url": "https://www.imax.com/movie/the-odyssey",
     "fandango_film_url": "https://www.fandango.com/the-odyssey-the-imax-70mm-experience-2026-241386/movie-overview",
-    "active": true,
-    "note": "Watched for real, owner's call (2026-08-21). It started as the temporary live-validation target and earned that keep several times over: it caught the duplicate-alert bug, the cold-start flood, the timezone bug and the Sept 16 run extension, all on real data. It stays on. Its 70mm run currently ends 2026-09-16, so expect it to go quiet then rather than break, and a further extension would show up as new calendar dates."
+    "active": false,
+    "note": "Parked 2026-12-25, owner's call: only Dune at Metreon matters now. This retires the 2026-08-21 decision to keep it on. Set active to true to bring it back. The parser tests still use its captured pages."
   }
 ]

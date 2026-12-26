@@ -24,12 +24,16 @@ import pytest  # noqa: E402
 
 import alert as alert_module  # noqa: E402
 import monitor  # noqa: E402
-from normalize import Showtime, SourceResult  # noqa: E402
+from normalize import Showtime, SourceResult, venue_today  # noqa: E402
 
 DUNE = {t["id"]: t for t in json.loads((REPO / "config" / "targets.json").read_text())}[
     "dune-part-three"
 ]
-WAVE_DATES = ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]
+# Relative to the real clock, like TODAY in test_alert_logic.py: merge_known
+# prunes past dates, so the literal Dec 17-20 this used to hold started
+# failing the suite (and so blocking deploys) once those days went by.
+WAVE_DATES = [(venue_today() + timedelta(days=30 + i)).isoformat() for i in range(4)]
+AFTER_WAVE = [(venue_today() + timedelta(days=34 + i)).isoformat() for i in range(3)]
 
 
 @pytest.fixture
@@ -81,7 +85,7 @@ def baseline(state, sent):
 # --------------------------------------------------------------------------
 
 def test_wave_on_existing_dates_fires(sent):
-    """The most likely shape: Metreon's allocation returns on Dec 17-20."""
+    """The most likely shape: Metreon's allocation returns on known dates."""
     state = baseline(fresh_state(), sent)
 
     wave = [st(d, t) for d in WAVE_DATES for t in ("19:00", "23:00")]
@@ -96,9 +100,9 @@ def test_wave_on_existing_dates_fires(sent):
 
 
 def test_wave_adding_new_dates_fires(sent):
-    """A second wave extending into Dec 21-23."""
+    """A second wave extending past the dates already offered."""
     state = baseline(fresh_state(), sent)
-    extra = ["2026-12-21", "2026-12-22", "2026-12-23"]
+    extra = AFTER_WAVE
 
     wave = [st(d, "19:00") for d in extra]
     monitor.process_result(DUNE, result(wave, WAVE_DATES + extra), state)
@@ -118,18 +122,18 @@ def test_wave_adding_a_time_to_a_known_date_fires(sent):
 
     monitor.process_result(
         DUNE,
-        result([st(d, "19:00") for d in WAVE_DATES] + [st("2026-12-18", "15:00")],
+        result([st(d, "19:00") for d in WAVE_DATES] + [st(WAVE_DATES[1], "15:00")],
                WAVE_DATES),
         state,
     )
     assert len(sent) == 1
-    assert [(s.date, s.time) for s in sent[0][2].showtimes] == [("2026-12-18", "15:00")]
+    assert [(s.date, s.time) for s in sent[0][2].showtimes] == [(WAVE_DATES[1], "15:00")]
 
 
 def test_the_alert_contains_a_working_booking_url(sent):
     """A summary-only alert is useless at 9am on drop day."""
     state = baseline(fresh_state(), sent)
-    monitor.process_result(DUNE, result([st("2026-12-17", "19:00")], WAVE_DATES), state)
+    monitor.process_result(DUNE, result([st(WAVE_DATES[0], "19:00")], WAVE_DATES), state)
 
     url = sent[0][2].showtimes[0].booking_url
     assert url.startswith("https://www.fandango.com/")
@@ -149,7 +153,7 @@ def test_wave_still_fires_after_a_blocked_pass(sent):
     )
     sent.clear()
 
-    monitor.process_result(DUNE, result([st("2026-12-17", "19:00")], WAVE_DATES), state)
+    monitor.process_result(DUNE, result([st(WAVE_DATES[0], "19:00")], WAVE_DATES), state)
     assert len(sent) == 1 and sent[0][0] == "ticket"
 
 

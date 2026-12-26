@@ -168,6 +168,20 @@ def test_heartbeat_html_shows_the_calendar_reach_and_ignores_disabled_sources():
     assert "Not polled" in email.html
 
 
+def test_heartbeat_leaves_out_targets_that_are_switched_off():
+    """A target set to active: false keeps its state, frozen at the last pass
+    that read it. Reported as a check it would say "ok" for ever, about
+    something nobody is looking at."""
+    import monitor
+    entry = {"last_status": "ok", "known_showtimes": []}
+    rows = monitor.build_heartbeat_rows({"sources": {
+        "dune-part-three::fandango": entry,
+        "dune-part-three-dublin::fandango": entry,
+        "the-odyssey::fandango": entry,
+    }})
+    assert [r["target_id"] for r in rows] == ["dune-part-three"]
+
+
 def test_heartbeat_flags_a_failing_check():
     rows = [dict(ROWS[0], status="parse_error", error="no cards")]
     email = alert.render_heartbeat(rows, today=date(2026, 12, 8))

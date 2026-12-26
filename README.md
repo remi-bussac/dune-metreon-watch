@@ -1,9 +1,9 @@
 # dune-metreon-watch
 
 A personal, single-user notifier that emails me when IMAX 70mm tickets go on
-sale for the films and venues listed in `config/targets.json` — currently
-**Dune: Part Three** at **AMC Metreon 16** (San Francisco) and **Regal
-Hacienda Crossings** (Dublin), and **The Odyssey** at AMC Metreon 16.
+sale for the active targets in `config/targets.json`: since 2026-12-25, only
+**Dune: Part Three** at **AMC Metreon 16** (San Francisco). Regal Hacienda
+Crossings (Dublin) and The Odyssey are still in the file, switched off.
 
 That's the whole thing. It's one person trying not to miss a ticket on-sale
 for a short list of IMAX 70mm releases at a couple of nearby cinemas.

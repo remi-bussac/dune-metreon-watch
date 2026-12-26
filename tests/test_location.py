@@ -174,14 +174,12 @@ def test_the_configured_targets_are_coherent():
     by_id = {t["id"]: t for t in targets}
 
     active = [t for t in targets if t.get("active", True)]
-    assert {t["id"] for t in active} == {
-        "dune-part-three", "dune-part-three-dublin", "the-odyssey",
-    }, "all three targets are watched"
-
-    # The Odyssey stays on. It was proposed for retirement on 2026-08-21 as
-    # its 70mm run winds down and the owner said keep it, so this is a
-    # decision pinned rather than an accident waiting to be tidied away.
-    assert by_id["the-odyssey"]["active"] is True
+    # Owner's decision, 2026-12-25: only Dune at Metreon is watched. This
+    # replaces the 2026-08-21 one that kept The Odyssey and Dublin on. Both
+    # stay in the file as inactive, so either comes back with one word.
+    assert {t["id"] for t in active} == {"dune-part-three"}
+    assert by_id["the-odyssey"]["active"] is False
+    assert by_id["dune-part-three-dublin"]["active"] is False
 
     # Dublin is asked for from its own metro. Sharing San Francisco's is what
     # silently drops it off Fandango's distance-capped theater list, and that
@@ -190,10 +188,10 @@ def test_the_configured_targets_are_coherent():
     assert by_id["dune-part-three"]["zip"] == "94102"
     assert by_id["dune-part-three-dublin"]["zip"] != by_id["dune-part-three"]["zip"]
 
-    # Two venues playing the same film in the same format, plus one other
-    # film at Metreon. Every target names a metro and a format.
-    assert all(t.get("zip") for t in active), "a target with no ZIP cannot be trusted"
-    assert {t["format"] for t in active} == {"IMAX 70mm"}
+    # Every target names a metro and a format, parked ones included, so that
+    # switching one back on is safe.
+    assert all(t.get("zip") for t in targets), "a target with no ZIP cannot be trusted"
+    assert {t["format"] for t in targets} == {"IMAX 70mm"}
     assert by_id["dune-part-three-dublin"]["venue"] == "Regal Hacienda Crossings"
 
 

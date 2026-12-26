@@ -240,11 +240,17 @@ def test_rebuild_drops_phantoms_and_restores_the_january_alert():
     After: the date has no known showtimes, so it is scanned every run and
     its showtimes are new when they arrive."""
     import monitor
-    from normalize import SourceResult
+    from datetime import timedelta
+    from normalize import SourceResult, venue_today
+
+    # Stand-ins for 2026-12-20 and 2027-01-08 that never drift into the past,
+    # where merge_known would prune them.
+    dec = (venue_today() + timedelta(days=30)).isoformat()
+    jan = (venue_today() + timedelta(days=49)).isoformat()
 
     phantom_times = ["08:30", "12:00", "15:30", "19:00", "22:30"]
-    locked_jan = [Showtime("2027-01-08", t, "IMAX 70mm", METREON, "") for t in phantom_times]
-    buyable_dec = [Showtime("2026-12-20", t, "IMAX 70mm", METREON, "https://tickets.fandango.com/x")
+    locked_jan = [Showtime(jan, t, "IMAX 70mm", METREON, "") for t in phantom_times]
+    buyable_dec = [Showtime(dec, t, "IMAX 70mm", METREON, "https://tickets.fandango.com/x")
                    for t in ("08:30", "12:00")]
 
     # Through migrate_state, because that is how a state file written before
@@ -252,26 +258,26 @@ def test_rebuild_drops_phantoms_and_restores_the_january_alert():
     state = monitor.migrate_state({"sources": {"dune-part-three::fandango": {
         **monitor.default_source_entry(),
         "known_showtimes": [s.to_dict() for s in locked_jan + buyable_dec],
-        "known_calendar_dates": ["2026-12-20", "2027-01-08"],
-        "known_evaluated_dates": ["2026-12-20", "2027-01-08"],
+        "known_calendar_dates": [dec, jan],
+        "known_evaluated_dates": [dec, jan],
     }}})
     target = TARGETS["dune-part-three"]
 
     known_dates = {s["date"] for s in state["sources"]["dune-part-three::fandango"]["known_showtimes"]}
-    assert "2027-01-08" in known_dates, "the phantom is what makes the date look already-scanned"
+    assert jan in known_dates, "the phantom is what makes the date look already-scanned"
 
     # What a healthy pass now returns: December is buyable, January is not.
     monitor.rebuild_showtime_state(target, SourceResult(
         source="fandango", target_id="dune-part-three", status="ok", kind="showtime",
         showtimes=buyable_dec, locked_showtimes=locked_jan,
-        evaluated_dates=["2026-12-20", "2027-01-08"],
+        evaluated_dates=[dec, jan],
     ), state)
 
     entry = state["sources"]["dune-part-three::fandango"]
     remaining = {s["date"] for s in entry["known_showtimes"]}
-    assert remaining == {"2026-12-20"}, "only what is genuinely on sale survives"
-    assert entry["known_calendar_dates"] == ["2026-12-20", "2027-01-08"], "calendar must survive"
-    assert set(entry["known_evaluated_dates"]) == {"2026-12-20", "2027-01-08"}, "so must evaluated"
+    assert remaining == {dec}, "only what is genuinely on sale survives"
+    assert entry["known_calendar_dates"] == [dec, jan], "calendar must survive"
+    assert set(entry["known_evaluated_dates"]) == {dec, jan}, "so must evaluated"
     # A rebuild reads the whole calendar, so it must record having done so.
     # If it left these unstamped every date would read as stale and the very
     # next run would suppress the release this rebuild exists to restore.
@@ -279,7 +285,7 @@ def test_rebuild_drops_phantoms_and_restores_the_january_alert():
     assert monitor.dates_gone_stale(entry["known_evaluated_dates"]) == frozenset()
 
     # And now the release fires, which is the whole point.
-    released = Showtime("2027-01-08", "19:00", "IMAX 70mm", METREON, "https://tickets.fandango.com/y")
+    released = Showtime(jan, "19:00", "IMAX 70mm", METREON, "https://tickets.fandango.com/y")
     alert_these, _ = alertable_showtimes(
         [released],
         scraped_dates=remaining,
