@@ -25,8 +25,10 @@ from datetime import date, datetime, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
 from html import escape
+from pathlib import Path
 
 from normalize import VENUE_TZ, SourceResult
+from self_update import installed_version
 
 # Shown in the inbox instead of the bare sending address.
 SENDER_NAME = "70mm Watcher"
@@ -94,7 +96,8 @@ def send_blocked_alert(
 
 
 def send_heartbeat(rows: list[dict]) -> None:
-    send(render_heartbeat(rows))
+    repo = Path(__file__).resolve().parent.parent
+    send(render_heartbeat(rows, version=installed_version(repo)))
 
 
 # --------------------------------------------------------------------------
@@ -615,13 +618,16 @@ def heartbeat_text(rows: list[dict]) -> str:
     return "\n".join(lines) if lines else "  (no sources checked yet)"
 
 
-def render_heartbeat(rows: list[dict], today: date | None = None) -> Email:
+def render_heartbeat(rows: list[dict], today: date | None = None,
+                     version: str | None = None) -> Email:
     subject = "✅ Monitor heartbeat: alive, nothing missed"
     text = f"Weekly heartbeat. Nothing to act on unless noted below.\n\n{heartbeat_text(rows)}"
     today = today or datetime.now(VENUE_TZ).date()
     late = [s for r in rows for s in r.get("late") or []]
     if late:
         text += f"\n\nNew after midnight this week: {_late_nights(late)}."
+    if version:
+        text += f"\n\nVersion {version[:7]}."
 
     live = [r for r in rows if not r.get("disabled")]
     off = [r for r in rows if r.get("disabled")]
@@ -687,6 +693,8 @@ def render_heartbeat(rows: list[dict], today: date | None = None) -> Email:
          if all_ok else "<b>At least one check is not OK.</b> Its last error is shown above."],
         accent,
     ))
+    if version:
+        body.append(_footer(f"Version {version[:7]}, the last one from GitHub that passed its checks."))
     preheader = (
         f"{len(healthy)} of {len(live)} checks OK. " + (
             "Nothing missed this week." if all_ok else "Something needs a look."

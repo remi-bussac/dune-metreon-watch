@@ -232,6 +232,13 @@ def test_heartbeat_leaves_out_targets_that_are_switched_off():
     assert [r["target_id"] for r in rows] == ["dune-part-three"]
 
 
+def test_heartbeat_says_which_version_the_server_runs():
+    """The only way to see from the inbox that a push really went live."""
+    email = alert.render_heartbeat(ROWS, today=date(2026, 12, 8), version="c9569a4d00")
+    assert "Version c9569a4" in email.text and "Version c9569a4" in email.html
+    assert "Version" not in alert.render_heartbeat(ROWS, today=date(2026, 12, 8)).text
+
+
 def test_heartbeat_flags_a_failing_check():
     rows = [dict(ROWS[0], status="parse_error", error="no cards")]
     email = alert.render_heartbeat(rows, today=date(2026, 12, 8))

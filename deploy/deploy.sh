@@ -2,7 +2,11 @@
 # Runs on YOUR LAPTOP. Copies the project to the Oracle VM and sets it up.
 # Safe to re-run -- use it for code updates too, not just the first install.
 #
-#   ./deploy/deploy.sh  [VM_PUBLIC_IP]
+#   ./deploy/deploy.sh  [--self-update]  [VM_PUBLIC_IP]
+#
+# --self-update, needed once, also makes the VM follow GitHub's main from then
+# on (scripts/self_update.py). After that, pushing to main IS the deploy, and
+# this script is only for changes to systemd units or dependencies.
 #
 # The address can be omitted once DUNE_VM_IP is set in
 # ~/.dune-metreon-watch.env, which is where it belongs: this repo is public.
@@ -12,6 +16,12 @@
 # logged-out visitors, so the VM must not depend on it.
 
 set -euo pipefail
+
+SELF_UPDATE=0
+if [[ "${1:-}" == "--self-update" ]]; then
+  SELF_UPDATE=1
+  shift
+fi
 
 USER_NAME="${DUNE_VM_USER:-ubuntu}"      # Oracle's Ubuntu images default to 'ubuntu'
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,7 +42,7 @@ if [[ -z "$IP" && -f "$ENV_FILE" ]]; then
 fi
 
 if [[ -z "$IP" ]]; then
-  echo "usage: ./deploy/deploy.sh [VM_PUBLIC_IP]"
+  echo "usage: ./deploy/deploy.sh [--self-update] [VM_PUBLIC_IP]"
   echo
   echo "No address given, and DUNE_VM_IP is not set in the environment or in"
   echo "$ENV_FILE. Either pass it once:"
@@ -78,7 +88,7 @@ ssh "$USER_NAME@$IP" '
 '
 
 echo "==> running bootstrap on the VM"
-ssh -t "$USER_NAME@$IP" 'bash ~/dune-metreon-watch/deploy/bootstrap.sh'
+ssh -t "$USER_NAME@$IP" "SELF_UPDATE=$SELF_UPDATE bash ~/dune-metreon-watch/deploy/bootstrap.sh"
 
 echo
 echo "==> done. Useful commands:"

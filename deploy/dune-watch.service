@@ -14,6 +14,10 @@ EnvironmentFile=__HOME__/.dune-metreon-watch.env
 
 ExecStart=__HOME__/dune-metreon-watch/.venv/bin/python scripts/monitor.py
 
+# The code may come from GitHub through dune-watch-update.timer, so it gets the
+# same limit as the updater: no sudo.
+NoNewPrivileges=true
+
 # A pass is normally 1-2 minutes. If one wedges (a hung browser, a site that
 # never responds), kill it rather than letting it block every later run --
 # systemd will not start the next pass while this one is alive.

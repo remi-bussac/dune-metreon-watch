@@ -176,6 +176,36 @@ Each edit is a one-line change to `OnUnitActiveSec` in `deploy/dune-watch.timer`
 
 ---
 
+## Deploying: push to main (2026-12-25)
+
+Turned on once from the laptop with `./deploy/deploy.sh --self-update`. After
+that the VM looks at GitHub's `main` every 10 minutes and installs a new version
+by itself (`scripts/self_update.py`, `deploy/dune-watch-update.timer`). Nobody,
+person or agent, needs an SSH key to the VM to ship a change.
+
+A new version goes live only if the tests pass **and** a real dry run reads
+Fandango. Otherwise the old version keeps running and one email says
+`version abc1234 not installed` and why. If Fandango is only unreachable, it
+tries again 10 minutes later without an email.
+
+- **Is it live?** No email within half an hour means yes. The weekly heartbeat
+  names the version the server runs.
+- **Roll back:** `git revert` and push.
+- **Still needs the laptop:** changes to `scripts/requirements.txt`,
+  `deploy/*.service`, `deploy/*.timer` or `deploy/bootstrap.sh`. The updater and
+  the monitor run without sudo on purpose. The email says so when it happens;
+  run `git pull && ./deploy/deploy.sh`.
+- **The risk to know:** whoever can push to `main` can run code on the VM, next
+  to the Gmail app password. Keep 2FA or a passkey on the GitHub account.
+- **Turn it off:** `sudo systemctl disable --now dune-watch-update.timer`.
+
+**Testing from a sandboxed machine.** Full Chrome cannot start in the Claude
+Code sandbox (no Unix sockets), but Playwright's small build can:
+`playwright install --only-shell chromium`, launched with `--no-sandbox` and the
+proxy from `HTTPS_PROXY`. Fandango's page also needs `ajax.googleapis.com`.
+
+---
+
 ## What sends an email, and what does not (2026-12-25)
 
 From 2026-12-18 to 12-24 the monitor sent 38 ticket emails, 35 of them repeats

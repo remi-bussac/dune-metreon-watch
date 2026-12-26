@@ -17,7 +17,7 @@ sudo apt-get update -qq
 # python3-venv for the virtualenv; the rest are Chromium's shared-library
 # dependencies. On ARM64 Ubuntu, Playwright's --with-deps covers most of
 # these, but installing them explicitly makes failures readable.
-sudo apt-get install -y -qq python3-venv python3-pip rsync ca-certificates
+sudo apt-get install -y -qq python3-venv python3-pip rsync ca-certificates git
 
 echo "==> 2/6  virtualenv"
 cd "$APP_DIR"
@@ -61,6 +61,23 @@ sudo sed -i "s|__USER__|$USER|g; s|__HOME__|$HOME|g" \
      /etc/systemd/system/dune-watch.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now dune-watch.timer
+
+# Opt-in, once: ./deploy/deploy.sh --self-update. From then on the VM follows
+# GitHub's main by itself. Undo with:
+#     sudo systemctl disable --now dune-watch-update.timer
+UPDATE_UNIT=/etc/systemd/system/dune-watch-update.service
+if [[ "${SELF_UPDATE:-0}" == "1" || -f "$UPDATE_UNIT" ]]; then
+  sudo cp "$APP_DIR/deploy/dune-watch-update.service" "$APP_DIR/deploy/dune-watch-update.timer" \
+       /etc/systemd/system/
+  sudo sed -i "s|__USER__|$USER|g; s|__HOME__|$HOME|g" "$UPDATE_UNIT"
+  sudo systemctl daemon-reload
+fi
+if [[ "${SELF_UPDATE:-0}" == "1" ]]; then
+  sudo systemctl enable --now dune-watch-update.timer
+  echo "    self-update is ON: this VM now follows GitHub's main"
+fi
+# A manual deploy may be exactly what a refused version was waiting for.
+rm -f "$HOME/.dune-metreon-watch-source-rejected.json"
 
 echo "==> 6/6  smoke test (one full pass -- takes 1-2 minutes, please wait)"
 if grep -q PUT_YOUR_16_CHAR "$ENV_FILE"; then

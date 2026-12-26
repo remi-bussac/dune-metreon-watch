@@ -1,0 +1,12 @@
+[Unit]
+Description=Look for a new version of the Dune Metreon monitor
+
+[Timer]
+# One small git fetch from GitHub each time; the tests and the live check only
+# run when main has moved.
+OnBootSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,25 @@
+[Unit]
+Description=Dune Metreon 70mm monitor - install the latest main if it works
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__HOME__/dune-metreon-watch
+
+# For the "version not installed" email.
+EnvironmentFile=__HOME__/.dune-metreon-watch.env
+
+ExecStart=__HOME__/dune-metreon-watch/.venv/bin/python scripts/self_update.py
+
+# No sudo from here, ever: a push to main must not become root on this box.
+# What needs root goes through deploy.sh (see SYSTEM_FILES in self_update.py).
+NoNewPrivileges=true
+
+# Tests, one full live pass, and up to 10 minutes waiting for a running one.
+TimeoutStartSec=30min
+Restart=no
+
+StandardOutput=journal
+StandardError=journal
