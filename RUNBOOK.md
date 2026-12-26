@@ -176,6 +176,28 @@ Each edit is a one-line change to `OnUnitActiveSec` in `deploy/dune-watch.timer`
 
 ---
 
+## What sends an email, and what does not (2026-12-25)
+
+From 2026-12-18 to 12-24 the monitor sent 38 ticket emails, 35 of them repeats
+of late shows already on sale. The rules since:
+
+| Event | Email |
+|---|---|
+| New date, or a new time 6+ days out on a date already on sale | One ticket email. The pass that finds it reads every other date first, so one release is one email. |
+| New show between midnight and 5am | None of its own. One line at the bottom of the next ticket email, or of the weekly one (`pending_late` in state). |
+| A known show sells out and comes back | None. |
+| A new time less than 6 days out on a date already on sale | None (`MIN_LEAD_DAYS`: weekly schedule churn). |
+| Nothing for a week | The weekly heartbeat, on **Tuesday afternoon**. Owner's choice: movies usually come out on Wednesday. This wins over the general "scheduled emails on Monday" rule. |
+
+- **The cinema day ends at 5am, not midnight** (`venue_today`). A 1:00am show is
+  listed under the evening it follows. Treating that evening as past at midnight
+  is what made the monitor forget those shows and announce them again.
+- **The subject names the first show**, `🎟️ TICKETS: Dune 70mm, Mon Jan 11 8:30am
+  (+2 dates)`, so Gmail does not thread a release under older alerts. "Dune" is
+  `short_name` in `config/targets.json`.
+
+---
+
 ## Morning burst (experiment, started 2026-09-03)
 
 `deploy/dune-watch-burst.timer` adds **full passes every 3 minutes from 08:45 to
@@ -314,7 +336,7 @@ Note the suppression only ever applies to a **date already known**. Everything a
 
 Past showtimes are pruned (they can't be bought); Reddit mentions are kept 30 days, far longer than the ~3 days of posts a feed carries, so a pruned post can't scroll back and re-alert.
 
-**Clicks are rationed, coverage is not.** Reading a date button's label is free, so all dates up to `LABEL_CAP=60` are listed every run. Clicking is a request, so only *unseen* dates plus the nearest `NEAR_TERM_RESCAN=6` known ones get scanned. A brand-new date is always scanned the run it appears. This is both cheaper and more complete than the old fixed `MAX_DATES=12`, which silently capped The Odyssey at Aug 5–16 while its run reached mid-September.
+**Clicks are rationed, coverage is not.** Reading a date button's label is free, so all dates up to `LABEL_CAP=60` are listed every run. Clicking is a request, so only *unseen* dates plus the nearest `NEAR_TERM_RESCAN=6` known ones get scanned. A brand-new date is always scanned the run it appears, and any pass that finds a new show reads all the remaining dates before emailing. This is both cheaper and more complete than the old fixed `MAX_DATES=12`, which silently capped The Odyssey at Aug 5–16 while its run reached mid-September.
 
 ### One-time migration: `--rebuild-state`
 

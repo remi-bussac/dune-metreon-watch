@@ -485,15 +485,37 @@ def dates_to_scan(
     return [d for d in all_dates if d in wanted]
 
 
+def follow_up_dates(
+    all_dates: list[str],
+    scanned: list[str],
+    found: list[Showtime],
+    known_showtimes: set[tuple],
+) -> list[str]:
+    """The dates still unread, if this pass turned up something new.
+
+    Cinemas add shows to several dates at once, and the rotation meets those
+    dates one pass at a time: on 2026-12-22 one 8:30am added on Jan 11, 12 and
+    13 went out as three emails over 46 minutes. Reading the rest right away
+    puts a release in one email. It costs up to a full calendar of clicks,
+    but only on the pass that finds something.
+
+    An after-midnight show does not count: it sends no email to complete."""
+    if not any(s.key() not in known_showtimes and not s.after_midnight for s in found):
+        return []
+    return [d for d in all_dates if d not in set(scanned)]
+
+
 def check(
     target: dict,
     known_dates: set[str] | None = None,
     read_times: dict[str, str | None] | None = None,
+    known_showtimes: set[tuple] | None = None,
 ) -> SourceResult:
     url = target["fandango_film_url"]
     today = venue_today()
     known_dates = known_dates or set()
     read_times = read_times or {}
+    known_showtimes = known_showtimes or set()
     # The metro to ask from. Metreon is watched from San Francisco and Regal
     # Hacienda Crossings from Dublin, and because the theater list is capped
     # by distance, asking from the wrong one can drop a venue off the page
@@ -556,14 +578,15 @@ def check(
         showtimes: list[Showtime] = []
         locked: list[Showtime] = []
         missed: list[str] = []
-        for date_str in wanted_dates:
+
+        def read_date(date_str: str) -> None:
             # Re-resolve the button every iteration and match on its parsed
             # date rather than reusing an index: clicking re-renders the
             # date carousel, which invalidates previously-held handles (this
             # is why an index-based loop silently dropped the last date).
             if not _click_date(page, date_str, today):
                 missed.append(date_str)
-                continue
+                return
 
             # Belt: if the DOM is stamped with dates and ours is not among
             # them, the click has not landed and everything on screen belongs
@@ -572,13 +595,13 @@ def check(
             rendered = set(_rendered_showtime_dates(page))
             if rendered and date_str not in rendered:
                 missed.append(date_str)
-                continue
+                return
 
             try:
                 cards = page.evaluate(CARD_SCRAPE_JS)
             except Exception:
                 missed.append(date_str)
-                continue
+                return
 
             # Braces: every buyable showtime is then checked against its own
             # sdate stamp, so a stale render cannot smuggle another date's
@@ -591,6 +614,13 @@ def check(
             found, found_locked = showtimes_from_cards(cards, target, date_str)
             showtimes.extend(found)
             locked.extend(found_locked)
+
+        for date_str in wanted_dates:
+            read_date(date_str)
+        rest = follow_up_dates(all_dates, wanted_dates, showtimes, known_showtimes)
+        for date_str in rest:
+            read_date(date_str)
+        wanted_dates = wanted_dates + rest
 
         error = None
         if missed:

@@ -52,12 +52,24 @@ def test_venue_today_ignores_the_host_timezone(monkeypatch):
     assert len(answers) == 1, f"venue_today() drifted with host TZ: {answers}"
 
 
+@pytest.mark.parametrize("clock, cinema_day", [
+    ("2026-12-23 23:59", date(2026, 12, 23)),
+    ("2026-12-24 00:25", date(2026, 12, 23)),   # Dec 23's 1:00am show is still to come
+    ("2026-12-24 04:59", date(2026, 12, 23)),
+    ("2026-12-24 05:00", date(2026, 12, 24)),
+])
+def test_the_cinema_day_ends_at_5am(clock, cinema_day):
+    """Cinemas list a 1:00am show under the evening it follows, so that
+    evening is still "today" until the last show has started."""
+    assert venue_today(datetime.fromisoformat(clock).replace(tzinfo=VENUE_TZ)) == cinema_day
+
+
 @pytest.mark.parametrize("host_tz", ["UTC", "Europe/Paris", "Australia/Sydney"])
-def test_venue_today_matches_pacific_calendar_day(host_tz, monkeypatch):
+def test_venue_today_follows_the_pacific_clock(host_tz, monkeypatch):
     monkeypatch.setenv("TZ", host_tz)
     time.tzset()
     try:
-        expected = datetime.now(VENUE_TZ).date()
+        expected = (datetime.now(VENUE_TZ) - timedelta(hours=5)).date()
         assert venue_today() == expected
     finally:
         monkeypatch.delenv("TZ", raising=False)

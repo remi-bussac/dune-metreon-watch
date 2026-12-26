@@ -134,6 +134,28 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def _late_nights(shows: list, render=lambda st: fmt_time(st.time)) -> str:
+    """'night of Wed, Jan 13 at 1:00am, 2:30am; night of Thu, Jan 14 at 1:00am'.
+    "Night of" because a 1:00am show is listed under the evening it follows:
+    Jan 13's runs on Jan 14 by the clock."""
+    nights: dict[str, list[str]] = {}
+    for st in sorted(shows, key=_show_order):
+        nights.setdefault(st.date, []).append(render(st))
+    return "; ".join(f"night of {fmt_date(d)} at {', '.join(times)}" for d, times in nights.items())
+
+
+def _late_line(label: str, shows: list, accent: str, link: bool) -> str:
+    """The after-midnight shows as one quiet HTML line, no chips or tiles."""
+    def render(st) -> str:
+        time = _e(fmt_time(st.time))
+        if not link:
+            return time
+        return (f'<a href="{_e(st.booking_url)}" style="color:{accent};'
+                f'text-decoration:underline">{time}</a>')
+    return _paragraph(f"<b>{_e(label)}:</b> {_late_nights(shows, render)}.",
+                      size=13, color=MUTED, top=16)
+
+
 # --------------------------------------------------------------------------
 # HTML building blocks (same card as the other routine emails: grey page,
 # white 600px card, coloured header band, stat tiles, small caps labels)
@@ -276,13 +298,28 @@ def amc_theatre_day_url(target: dict, iso_date: str) -> str | None:
     return f"{base.rstrip('/')}/showtimes?date={iso_date}" if base else None
 
 
+def _ticket_subject(target: dict, shows: list) -> str:
+    """'🎟️ TICKETS: Dune 70mm, Mon Jan 11 8:30am (+2 dates)'. Naming the show
+    keeps Gmail from threading a new release under older alerts, which is what
+    happened while every subject was the same. `shows` is in show order."""
+    subject = f"🎟️ TICKETS: {target.get('short_name') or target['film_name']} 70mm"
+    if not shows:
+        return subject
+    subject += f", {fmt_date(shows[0].date).replace(',', '')} {fmt_time(shows[0].time)}"
+    more_dates = len({s.date for s in shows}) - 1
+    if more_dates:
+        return f"{subject} (+{_plural(more_dates, 'date')})"
+    return f"{subject} (+{_plural(len(shows) - 1, 'time')})" if len(shows) > 1 else subject
+
+
 def render_ticket_alert(target: dict, result: SourceResult) -> Email:
     """At an AMC venue: the main button and one button per day open that day
     on AMC (where the owner books), and each time opens that exact showtime on
     Fandango, one click from the seat map. Elsewhere everything is Fandango."""
     film, venue, fmt = target["film_name"], target["venue"], target["format"]
-    subject = f"🎟️ TICKETS: {film} 70mm at {venue} · {result.source}"
     shows = sorted(result.showtimes, key=_show_order)
+    late = result.late_showtimes
+    subject = _ticket_subject(target, shows)
     first_url = result.showtimes[0].booking_url if result.showtimes else None
 
     by_date: dict[str, list] = {}
@@ -303,6 +340,8 @@ def render_ticket_alert(target: dict, result: SourceResult) -> Email:
     lines += ["", "Showtimes found:"]
     for st in result.showtimes:
         lines.append(f"  - {st.date} {st.time} · {st.format} · {st.venue}")
+    if late:
+        lines += ["", f"Also new after midnight: {_late_nights(late)}."]
     lines += ["", f"Detected at {result.checked_at}."]
 
     _, _, accent, soft = THEMES["ticket"]
@@ -343,9 +382,9 @@ def render_ticket_alert(target: dict, result: SourceResult) -> Email:
             size=13, color=MUTED,
         ))
 
+    link_each = len(shows) + len(late) <= LINK_EACH_TIME_UP_TO
     if shows:
         rows.append(_label("Showtimes found"))
-        link_each = len(shows) <= LINK_EACH_TIME_UP_TO
         day_rows = []
         for d, day_shows in by_date.items():
             chips = "".join(_time_chip(s, accent, link_each) for s in day_shows)
@@ -375,6 +414,9 @@ def render_ticket_alert(target: dict, result: SourceResult) -> Email:
             )
         rows.append(f'<tr><td style="padding:8px 22px 0"><table {TABLE}>{"".join(day_rows)}</table></td></tr>')
 
+    if late:
+        rows.append(_late_line("Also new after midnight", late, accent, link_each))
+
     rows.append(_footer(f"Detected {fmt_moment(result.checked_at)} by the {result.source} check."))
 
     html = _page(
@@ -402,7 +444,7 @@ def _show_order(st) -> tuple:
         hour = int(st.time.split(":")[0])
     except (AttributeError, ValueError):
         return (st.date, 99, st.time)
-    return (st.date, hour + 24 if hour < 5 else hour, st.time)
+    return (st.date, hour + 24 if st.after_midnight else hour, st.time)
 
 
 def _time_chip(st, accent: str, link: bool) -> str:
@@ -577,6 +619,9 @@ def render_heartbeat(rows: list[dict], today: date | None = None) -> Email:
     subject = "✅ Monitor heartbeat: alive, nothing missed"
     text = f"Weekly heartbeat. Nothing to act on unless noted below.\n\n{heartbeat_text(rows)}"
     today = today or datetime.now(VENUE_TZ).date()
+    late = [s for r in rows for s in r.get("late") or []]
+    if late:
+        text += f"\n\nNew after midnight this week: {_late_nights(late)}."
 
     live = [r for r in rows if not r.get("disabled")]
     off = [r for r in rows if r.get("disabled")]
@@ -625,6 +670,9 @@ def render_heartbeat(rows: list[dict], today: date | None = None) -> Email:
     if live:
         body += [_label("Checks"),
                  f'<tr><td style="padding:6px 22px 0"><table {TABLE}>{"".join(checks)}</table></td></tr>']
+    if late:
+        body.append(_late_line("New after midnight this week", late, accent,
+                               len(late) <= LINK_EACH_TIME_UP_TO))
     if off:
         names = sorted({_source_label(r.get("source", "")) for r in off})
         last = sorted({str(r.get("status")) for r in off})

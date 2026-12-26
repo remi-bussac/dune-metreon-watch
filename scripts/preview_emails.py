@@ -33,6 +33,12 @@ def sample_ticket(targets: dict, state: dict) -> alert.Email:
     target = targets.get("dune-part-three") or next(iter(targets.values()))
     entry = state["sources"].get(state_key(target["id"], "fandango"), {})
     known = [Showtime.from_dict(d) for d in entry.get("known_showtimes", [])]
+    late = [s for s in known if s.after_midnight][-2:] or [
+        Showtime(date=d, time="01:00", format=target["format"], venue=target["venue"],
+                 booking_url=target.get("fandango_film_url", "https://www.fandango.com/"))
+        for d in ("2027-01-15", "2027-01-16")
+    ]
+    known = [s for s in known if not s.after_midnight]
     if known:
         last_dates = sorted({s.date for s in known})[-2:]
         shows = [s for s in known if s.date in last_dates]
@@ -43,7 +49,7 @@ def sample_ticket(targets: dict, state: dict) -> alert.Email:
             for d in ("2027-01-15", "2027-01-16") for t in ("11:00", "14:30", "18:10", "21:40")
         ]
     result = SourceResult(source="fandango", target_id=target["id"], status="ok",
-                          kind="showtime", showtimes=shows)
+                          kind="showtime", showtimes=shows, late_showtimes=late)
     return alert.render_ticket_alert(target, result)
 
 

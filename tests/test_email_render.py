@@ -15,6 +15,8 @@ from datetime import date
 from html import escape
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "sources"))
@@ -40,10 +42,58 @@ def ticket(shows, source="fandango"):
 SEARCH_WORDS = ("TICKETS", "MONITOR BROKEN", "BLOCKED", "Monitor heartbeat")
 
 
-def test_ticket_subject_keeps_its_search_word():
-    """Inbox searches key on the leading word of each subject (SEARCH_WORDS)."""
-    email = alert.render_ticket_alert(TARGET, ticket([show("2027-01-15", "19:00")]))
-    assert email.subject == "🎟️ TICKETS: Dune: Part Three 70mm at AMC Metreon 16 · fandango"
+@pytest.mark.parametrize("shows, subject", [
+    ([("2027-01-11", "08:30")], "🎟️ TICKETS: Dune 70mm, Mon Jan 11 8:30am"),
+    ([("2027-01-11", "12:00"), ("2027-01-11", "08:30")],
+     "🎟️ TICKETS: Dune 70mm, Mon Jan 11 8:30am (+1 time)"),
+    ([("2027-01-13", "08:30"), ("2027-01-11", "08:30"), ("2027-01-12", "08:30"), ("2027-01-12", "12:00")],
+     "🎟️ TICKETS: Dune 70mm, Mon Jan 11 8:30am (+2 dates)"),
+])
+def test_ticket_subject_says_which_show(shows, subject):
+    """Every subject used to be identical, so Gmail threaded a real release
+    under a pile of older alerts. The leading word stays: inbox searches key
+    on it (SEARCH_WORDS)."""
+    target = dict(TARGET, short_name="Dune")
+    assert alert.render_ticket_alert(target, ticket([show(*s) for s in shows])).subject == subject
+
+
+def test_ticket_subject_without_a_short_name_uses_the_full_one():
+    email = alert.render_ticket_alert(TARGET, ticket([show("2027-01-11", "08:30")]))
+    assert email.subject == "🎟️ TICKETS: Dune: Part Three 70mm, Mon Jan 11 8:30am"
+
+
+def test_the_watched_target_has_a_short_name():
+    import monitor
+    assert [t["short_name"] for t in monitor.load_targets()] == ["Dune"]
+
+
+def test_late_shows_are_one_line_under_the_ticket_email():
+    """They are listed under the evening they follow, and say so: 1:00am on
+    the night of Jan 13 is Jan 14 on the clock."""
+    late = [show("2027-01-13", "02:30"), show("2027-01-13", "01:00"), show("2027-01-14", "01:00")]
+    result = ticket([show("2027-01-13", "19:00")])
+    result.late_showtimes = late
+    email = alert.render_ticket_alert(TARGET, result)
+    assert ("Also new after midnight: night of Wed, Jan 13 at 1:00am, 2:30am; "
+            "night of Thu, Jan 14 at 1:00am") in email.text
+    assert "night of Wed, Jan 13" in email.html
+    assert email.html.index(">7:00pm<") < email.html.index("Also new after midnight")
+    for s in late:
+        assert f'href="{escape(s.booking_url, quote=True)}"' in email.html
+    assert "1 new showtime " in email.html, "late shows are not counted in the headline"
+
+
+def test_no_late_shows_no_late_line():
+    email = alert.render_ticket_alert(TARGET, ticket([show("2027-01-13", "19:00")]))
+    assert "after midnight" not in email.text + email.html
+
+
+def test_heartbeat_lists_the_late_shows_that_were_waiting():
+    rows = [dict(ROWS[0], late=[show("2027-01-13", "01:00")]), ROWS[1]]
+    email = alert.render_heartbeat(rows, today=date(2026, 12, 8))
+    assert "New after midnight this week: night of Wed, Jan 13 at 1:00am" in email.text
+    assert "New after midnight this week" in email.html
+    assert "after midnight" not in alert.render_heartbeat(ROWS, today=date(2026, 12, 8)).html
 
 
 def test_ticket_links_every_showtime_and_keeps_the_text_part():

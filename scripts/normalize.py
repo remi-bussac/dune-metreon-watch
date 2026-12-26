@@ -10,7 +10,7 @@ is unit-testable without touching a browser.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -27,10 +27,19 @@ from zoneinfo import ZoneInfo
 # before this was caught. In December (PST) the broken window is 8 hours.
 VENUE_TZ = ZoneInfo("America/Los_Angeles")
 
+# A cinema's day does not end at midnight: Dec 23's 1:00am show is listed
+# under Dec 23 and runs on the 24th. Taking the calendar date pruned it at
+# midnight as "past", the next pass found it still on sale, and it was emailed
+# as new every 15 minutes until it started: 35 of the 38 ticket emails sent
+# between 2026-12-18 and 12-24. No show starts between 3 and 5am.
+CINEMA_DAY_START_HOUR = 5
 
-def venue_today() -> date:
-    """Today's date at the cinema, independent of the host's timezone."""
-    return datetime.now(VENUE_TZ).date()
+
+def venue_today(now: datetime | None = None) -> date:
+    """Today's date at the cinema, independent of the host's timezone. Until
+    5am that is still the evening before."""
+    now = now or datetime.now(VENUE_TZ)
+    return (now.astimezone(VENUE_TZ) - timedelta(hours=CINEMA_DAY_START_HOUR)).date()
 
 Status = Literal["ok", "no_data", "blocked", "parse_error"]
 
@@ -45,6 +54,14 @@ class Showtime:
 
     def key(self) -> tuple:
         return (self.date, self.time, self.format, self.venue)
+
+    @property
+    def after_midnight(self) -> bool:
+        """Runs in the small hours after the date it is listed under."""
+        try:
+            return int(self.time.split(":")[0]) < CINEMA_DAY_START_HOUR
+        except (AttributeError, ValueError):
+            return False
 
     def to_dict(self) -> dict:
         return {
@@ -88,6 +105,10 @@ class SourceResult:
     # ones were counted as a release and emailed as news. Nothing downstream
     # alerts on these, and they are not written to state.
     locked_showtimes: list[Showtime] = field(default_factory=list)
+    # After-midnight shows that ride along at the bottom of a ticket email.
+    # Filled in by monitor.py, never by a source. They are not a reason to
+    # send one: see "after midnight" in monitor.process_result.
+    late_showtimes: list[Showtime] = field(default_factory=list)
     # Every date the source's calendar OFFERED this run, whether or not we
     # managed to read its showtimes. Reading these costs nothing (they are
     # button labels, no clicks), and they are what lets monitor.py tell
@@ -110,6 +131,7 @@ class SourceResult:
             "kind": self.kind,
             "showtimes": [s.to_dict() for s in self.showtimes],
             "locked_showtimes": [s.to_dict() for s in self.locked_showtimes],
+            "late_showtimes": [s.to_dict() for s in self.late_showtimes],
             "calendar_dates": self.calendar_dates,
             "evaluated_dates": self.evaluated_dates,
             "error": self.error,

@@ -190,6 +190,7 @@ def default_source_entry() -> dict:
         "known_showtimes": [],
         "known_calendar_dates": [],
         "known_evaluated_dates": {},  # date -> ISO time we last read it
+        "pending_late": [],  # after-midnight shows waiting for the next email
         "consecutive_parse_errors": 0,
         "consecutive_blocked": 0,
         "broken_alert_sent": False,
@@ -264,6 +265,8 @@ def alertable_showtimes(
                        stopped watching is not a release        -> silent
       new time         a date we HAD already read gained a time -> ALERT if
                        far enough out (MIN_LEAD_DAYS), else churn
+      date is over     merge_known forgets past dates, so an alert on one
+                       would repeat on every pass               -> silent
 
     The backfill case is what produced the Aug 25 false alert: an earlier
     pass skipped that date (a date-confirm failure recorded it as missed),
@@ -281,6 +284,9 @@ def alertable_showtimes(
 
     alert_these, quiet = [], []
     for showtime in new:
+        if showtime.date < today.isoformat():
+            quiet.append(showtime)
+            continue
         if showtime.date not in calendar_dates:
             alert_these.append(showtime)     # the calendar itself grew
             continue
@@ -334,6 +340,17 @@ def dates_gone_stale(read_times: dict, now: datetime | None = None) -> frozenset
         except ValueError:
             out.add(read_date)
     return frozenset(out)
+
+
+def late_shows_waiting(entry: dict, result: SourceResult) -> list[Showtime]:
+    """After-midnight shows found on earlier passes and not emailed yet, minus
+    those now over, or gone from a date this pass has just read."""
+    today = venue_today().isoformat()
+    buyable = {s.key() for s in result.showtimes}
+    read = set(result.evaluated_dates)
+    waiting = [Showtime.from_dict(d) for d in entry.get("pending_late") or []]
+    return [s for s in waiting
+            if s.date >= today and (s.date not in read or s.key() in buyable)]
 
 
 def _blocked_cooldown_expired(entry: dict) -> bool:
@@ -424,6 +441,7 @@ def process_result(target: dict, result: SourceResult, state: dict) -> bool:
     if result.status == "ok":
         known = [Showtime.from_dict(d) for d in entry["known_showtimes"]]
         new = diff_showtimes(known, result.showtimes)
+        waiting = late_shows_waiting(entry, result)
 
         if new and result.kind == "showtime":
             # Lead-time and backfill policy apply to real showtimes only.
@@ -448,6 +466,15 @@ def process_result(target: dict, result: SourceResult, state: dict) -> bool:
                 )
                 print(f"  ({len(quiet)} new showtime(s) not alerted for {key} — {reason})")
 
+            # After midnight: the owner rarely goes to those (2026-12-25), so
+            # they never cause an email. They wait here for the next one that
+            # goes out anyway, a ticket alert or the weekly heartbeat.
+            late = [s for s in new if s.after_midnight]
+            new = [s for s in new if not s.after_midnight]
+            waiting += late
+            if late:
+                print(f"  ({len(late)} new after-midnight showtime(s) for {key}, held for the next email)")
+
         if new:
             alert_result = SourceResult(
                 source=result.source,
@@ -455,6 +482,7 @@ def process_result(target: dict, result: SourceResult, state: dict) -> bool:
                 status="ok",
                 kind=result.kind,
                 showtimes=new,
+                late_showtimes=waiting,
                 checked_at=result.checked_at,
             )
             try:
@@ -472,7 +500,9 @@ def process_result(target: dict, result: SourceResult, state: dict) -> bool:
                 # these and tries again. Better a duplicate email later than
                 # a drop that was found and then silently forgotten.
                 return False
+            waiting = []
 
+        entry["pending_late"] = [s.to_dict() for s in waiting]
         entry["known_showtimes"] = merge_known(
             entry["known_showtimes"], result.showtimes, result.kind
         )
@@ -569,6 +599,7 @@ def build_heartbeat_rows(state: dict) -> list[dict]:
             "showtimes": len(seats),
             "first_date": dates[0] if dates else None,
             "last_date": dates[-1] if dates else None,
+            "late": [Showtime.from_dict(d) for d in entry.get("pending_late") or []],
         })
     return rows
 
@@ -587,11 +618,14 @@ def maybe_send_heartbeat(state: dict) -> bool:
         last_dt = datetime.fromisoformat(last)
         if now - last_dt < HEARTBEAT_INTERVAL:
             return True
+    rows = build_heartbeat_rows(state)
     try:
-        alert.send_heartbeat(build_heartbeat_rows(state))
+        alert.send_heartbeat(rows)
     except Exception as e:
         print(f"  !! heartbeat delivery FAILED: {e}")
         return False
+    for row in rows:
+        state["sources"][row["key"]]["pending_late"] = []
     state["last_heartbeat_sent"] = now.isoformat()
     return True
 
@@ -643,6 +677,8 @@ def enable_dry_run() -> None:
                     print(f"             {s.date} {s.time} · {s.format} · {s.venue}")
                 if len(result.showtimes) > 12:
                     print(f"             ... and {len(result.showtimes) - 12} more")
+                for s in result.late_showtimes:
+                    print(f"             also after midnight: {s.date} {s.time}")
         return send
 
     alert.send_ticket_alert = show("TICKET ALERT")
@@ -677,6 +713,11 @@ def main() -> None:
             # date always gets scanned, a known one only if it is near-term.
             prior = state["sources"].get(state_key(target["id"], module.SOURCE_NAME), {})
             known_dates = {s.get("date") for s in prior.get("known_showtimes", [])}
+            # The shows themselves, so the source can tell it has found a
+            # release and read every other date before we email about it.
+            known_showtimes = {
+                Showtime.from_dict(s).key() for s in prior.get("known_showtimes", [])
+            }
             # When each date was last actually read, so the source can spend
             # its rotation budget on whichever has gone longest unlooked-at.
             read_times = prior.get("known_evaluated_dates", {}) or {}
@@ -689,10 +730,12 @@ def main() -> None:
                 # binning Dec 23-26, which are genuinely on sale and would
                 # have come back as a fresh "new showtimes" alert.
                 known_dates = set()
+                known_showtimes = set()
                 read_times = {}
             try:
                 result = module.check(
-                    target, known_dates=known_dates, read_times=read_times
+                    target, known_dates=known_dates, read_times=read_times,
+                    known_showtimes=known_showtimes,
                 )
             except Exception as e:
                 result = SourceResult(
